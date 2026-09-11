@@ -1,0 +1,26 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Range inputs — subtle engineering look */
+input[type='range'] {
+  height: 4px;
+  border-radius: 2px;
+  background: #1a2838;
+  outline: none;
+}
+
+input[type='checkbox'] {
+  accent-color: #3dd6c6;
+}
