@@ -96,7 +96,7 @@ export default function App() {
         spacing: 'evenly spaced centers',
         spotDefinition: '1/e² far-field angular diameter (µrad)',
         grating:
-          'sin(θi)+sin(θd)=m λ G; dispersion dθ/dλ≈mG/cos(θd) — approximate, pedagogical',
+          'Littrow: θi=θd=θ_L at λ_L via 2 sin(θ_L)=m λ_L G; off-λ walk-off uses sin(θi)+sin(θd)=m λ G — approximate, pedagogical',
         disclaimer:
           'Not a performance prediction tool. No military or system-level claims.',
       },
@@ -134,7 +134,7 @@ export default function App() {
           <div>
             <h1>HEL Spectral Beam Combiner</h1>
             <p className="subtitle">
-              Pedagogical design trades for N-channel SBC on a diffraction grating · near 1&nbsp;µm
+              Pedagogical N-channel SBC · <strong>Littrow</strong> grating mount · near 1&nbsp;µm
             </p>
           </div>
         </div>

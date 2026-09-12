@@ -19,7 +19,15 @@ export interface Channel {
 export interface GratingParams {
   /** Groove density (lines/mm) */
   grooveDensity: number;
-  /** Angle of incidence (deg) */
+  /**
+   * Design / Littrow wavelength (nm). AOI is set so θᵢ = θd at this λ
+   * (autocollimating Littrow mount for the band center).
+   */
+  littrowLambdaNm: number;
+  /**
+   * Angle of incidence (deg). In Littrow mode this is derived:
+   * θ_L = asin(m λ G / 2) and equals θd at littrowLambdaNm.
+   */
   aoiDeg: number;
   /** Diffraction order (typically +1) */
   order: number;

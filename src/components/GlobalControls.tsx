@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { GlobalParams } from '../lib/types';
+import { withLittrowAoi } from '../lib/physics';
 
 interface Props {
   params: GlobalParams;
@@ -29,8 +30,11 @@ function Row({
 export default function GlobalControls({ params, onChange }: Props) {
   const g = params.grating;
   const set = (patch: Partial<GlobalParams>) => onChange({ ...params, ...patch });
-  const setG = (patch: Partial<typeof g>) =>
-    onChange({ ...params, grating: { ...g, ...patch } });
+  const setG = (patch: Partial<typeof g>) => {
+    // Keep mount in Littrow: any G / m / λ_L change retunes AOI so θᵢ = θd at λ_L.
+    const next = withLittrowAoi({ ...g, ...patch });
+    onChange({ ...params, grating: next });
+  };
 
   return (
     <div className="controls-panel">
@@ -83,10 +87,10 @@ export default function GlobalControls({ params, onChange }: Props) {
       </fieldset>
 
       <fieldset>
-        <legend>Grating (approx.)</legend>
+        <legend>Grating · Littrow</legend>
         <Row
           label={`G = ${g.grooveDensity} /mm`}
-          tip="Higher groove density → steeper angular dispersion → more walk-off."
+          tip="Higher groove density → steeper angular dispersion → more walk-off off Littrow."
         >
           <input
             type="range"
@@ -98,17 +102,23 @@ export default function GlobalControls({ params, onChange }: Props) {
           />
         </Row>
         <Row
-          label={`AOI = ${g.aoiDeg.toFixed(1)}°`}
-          tip="Angle of incidence — shifts θd via the grating equation."
+          label={`λ_L = ${g.littrowLambdaNm.toFixed(0)} nm`}
+          tip="Littrow design wavelength — AOI is set so θᵢ = θd at λ_L (autocollimating)."
         >
           <input
             type="range"
-            min={5}
-            max={70}
-            step={0.5}
-            value={g.aoiDeg}
-            onChange={(e) => setG({ aoiDeg: Number(e.target.value) })}
+            min={1000}
+            max={1120}
+            step={1}
+            value={g.littrowLambdaNm}
+            onChange={(e) => setG({ littrowLambdaNm: Number(e.target.value) })}
           />
+        </Row>
+        <Row
+          label={`θ_L = ${g.aoiDeg.toFixed(2)}° (AOI=θd)`}
+          tip="Derived Littrow angle: 2 sin(θ_L) = m λ_L G. Read-only — retune via G, m, or λ_L."
+        >
+          <input type="range" min={0} max={90} step={0.01} value={g.aoiDeg} disabled />
         </Row>
         <Row label={`Order m = ${g.order}`} tip="Diffraction order (usually +1 for SBC demos).">
           <input

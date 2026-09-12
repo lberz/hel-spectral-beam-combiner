@@ -1,4 +1,4 @@
-import type { Channel, GlobalParams, KPIs, Lineshape } from './types';
+import type { Channel, GlobalParams, GratingParams, KPIs, Lineshape } from './types';
 
 const LN2 = Math.log(2);
 const SECH2_FWHM_FACTOR = 2 * Math.acosh(Math.SQRT2); // ≈ 1.762747
@@ -66,9 +66,39 @@ function approximateUnitArea(shape: Lineshape, fwhm: number): number {
 }
 
 /**
- * Grating diffraction angle (deg) for wavelength λ (nm).
+ * Littrow angle (deg) for wavelength λ (nm).
+ * Autocollimating condition θᵢ = θd = θ_L:
+ *   2 sin(θ_L) = m λ G   (λ in mm, G in lines/mm)
+ * Returns null if |m λ G / 2| > 1 (not physical).
+ */
+export function littrowAngleDeg(
+  lambdaNm: number,
+  grooveDensity: number,
+  order: number,
+): number | null {
+  const lambdaMm = lambdaNm * 1e-6; // nm → mm
+  const arg = (order * lambdaMm * grooveDensity) / 2;
+  if (Math.abs(arg) > 1) return null;
+  return (Math.asin(arg) * 180) / Math.PI;
+}
+
+/**
+ * Sync grating AOI to Littrow at grating.littrowLambdaNm.
+ * Keeps θᵢ = θd at the design wavelength; other λ walk off via θd(λ).
+ */
+export function withLittrowAoi(grating: GratingParams): GratingParams {
+  const th = littrowAngleDeg(
+    grating.littrowLambdaNm,
+    grating.grooveDensity,
+    grating.order,
+  );
+  return { ...grating, aoiDeg: th ?? grating.aoiDeg };
+}
+
+/**
+ * Diffraction angle θd (deg) for wavelength λ (nm) at fixed AOI.
  * Grating equation: sin(θi) + sin(θd) = m λ G
- * G in lines/mm, λ converted to mm.
+ * In this app AOI is the Littrow angle at littrowLambdaNm, so at that λ, θd = θᵢ.
  * Returns null if |RHS| > 1 (evanescent / not diffracted).
  */
 export function diffractionAngleDeg(
@@ -84,8 +114,8 @@ export function diffractionAngleDeg(
 }
 
 /**
- * Approximate angular dispersion dθd/dλ at λ0 (µrad/nm).
- * dθd/dλ = m G / cos(θd)  with consistent units → rad/mm → convert.
+ * Approximate angular dispersion dθd/dλ at λ0 (µrad/nm) for fixed AOI.
+ * dθd/dλ = m G / cos(θd). At exact Littrow (θd = θᵢ = θ_L) this is m G / cos(θ_L).
  */
 export function angularDispersionUradPerNm(
   lambdaNm: number,
@@ -97,10 +127,6 @@ export function angularDispersionUradPerNm(
   if (th === null) return 0;
   const cosTd = Math.cos((th * Math.PI) / 180);
   if (Math.abs(cosTd) < 1e-9) return 0;
-  // dθ/dλ: θ in rad, λ in mm: m*G/cos(θd)
-  // per nm: λ_mm = λ_nm * 1e-6 → dλ_mm = 1e-6 dλ_nm
-  // dθ_rad / dλ_nm = (m G / cos) * 1e-6
-  // → µrad/nm = that * 1e6 = m G / cos(θd)
   return (Math.abs(order) * grooveDensity) / Math.abs(cosTd);
 }
 
@@ -341,6 +367,13 @@ export function computeKPIs(
   };
 }
 
+const _defaultGrating = withLittrowAoi({
+  grooveDensity: 1000,
+  littrowLambdaNm: 1055,
+  aoiDeg: 0,
+  order: 1,
+});
+
 export const DEFAULT_GLOBAL: GlobalParams = {
   nChannels: 30,
   lambdaMinNm: 1030,
@@ -348,9 +381,5 @@ export const DEFAULT_GLOBAL: GlobalParams = {
   powerScale: 1,
   bandwidthScale: 1,
   spotScale: 1,
-  grating: {
-    grooveDensity: 1000,
-    aoiDeg: 30,
-    order: 1,
-  },
+  grating: _defaultGrating,
 };

@@ -67,25 +67,26 @@ Global multipliers scale power, bandwidth, and spot size without editing each ch
 - **Lorentzian:** \(1 / \big(1 + 4(\lambda-\lambda_0)^2 / \mathrm{FWHM}^2\big)\)
 - **sech²:** \(\mathrm{sech}^2\!\big(a(\lambda-\lambda_0)\big)\) with \(a = 2\,\mathrm{acosh}(\sqrt{2})/\mathrm{FWHM}\)
 
-### Grating (approximate)
+### Grating — Littrow configuration (approximate)
 
-Grating equation:
+The mount is **Littrow / autocollimating** at a design wavelength λ_L:
 
-\[
-\sin\theta_i + \sin\theta_d = m\,\lambda\,G
-\]
+  2 sin(θ_L) = m λ_L G   ⇒   θᵢ = θd = θ_L at λ_L
 
-- \(G\): groove density in **lines/mm** (λ converted to mm)
-- \(\theta_i\): angle of incidence (AOI, deg)
-- \(m\): diffraction order (1 or 2 in the UI)
+- G: groove density (lines/mm; λ in mm in the equation)
+- λ_L: Littrow design wavelength (UI default = band center 1055 nm)
+- θ_L: derived Littrow angle (AOI is read-only in the UI)
+- m: diffraction order (1 or 2)
 
-Angular dispersion (rad per unit λ), converted and shown as **µrad/nm**:
+For other channel wavelengths the AOI stays fixed at θ_L(λ_L) and the diffracted angle follows
 
-\[
-\frac{\mathrm{d}\theta_d}{\mathrm{d}\lambda} \approx \frac{m\,G}{\cos\theta_d}
-\]
+  sin(θᵢ) + sin(θd) = m λ G
 
-Wavelength separation and linewidth therefore map to **angular walk-off** relative to individual far-field spots. All grating outputs are labeled **approximate**.
+so off-Littrow channels pick up angular walk-off. Dispersion at fixed AOI:
+
+  dθd/dλ ≈ m G / cos(θd)
+
+(At exact Littrow, θd = θ_L.)
 
 ### KPIs (proxies, not specs)
 

@@ -151,7 +151,7 @@ export default function FarFieldPlot({ channels, params, selectedId }: Props) {
       font: { color: '#a8b8cc', size: 11, family: 'IBM Plex Sans, system-ui, sans-serif' },
       margin: { t: 36, r: 16, b: 48, l: 56 },
       title: {
-        text: 'Far-field walk-off (approx.) — Δθ from band-center diffraction angle',
+        text: 'Far-field walk-off (Littrow) — Δθ from θ_L at design λ',
         font: { size: 13, color: '#d0dce8' },
       },
       xaxis: {
@@ -169,7 +169,7 @@ export default function FarFieldPlot({ channels, params, selectedId }: Props) {
       hovermode: 'closest',
     };
 
-    const note = `dθ/dλ ≈ ${disp.toFixed(1)} µrad/nm at ${lambdaC.toFixed(0)} nm (approximate grating model)`;
+    const note = `dθ/dλ ≈ ${disp.toFixed(1)} µrad/nm at ${lambdaC.toFixed(0)} nm (Littrow mount at λ_L; approx. model)`;
 
     return { data: traces, layout, note };
   }, [channels, params, selectedId]);
