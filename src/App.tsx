@@ -14,6 +14,7 @@ import PresetBar from './components/PresetBar';
 import SpectralOccupancyPlot from './components/SpectralOccupancyPlot';
 import CombinedSpectrumPlot from './components/CombinedSpectrumPlot';
 import FarFieldPlot from './components/FarFieldPlot';
+import LayoutView from './components/LayoutView';
 import './App.css';
 
 function initChannels(params: GlobalParams): Channel[] {
@@ -25,6 +26,15 @@ export default function App() {
   const [channels, setChannels] = useState<Channel[]>(() => initChannels(DEFAULT_GLOBAL));
   const [selectedId, setSelectedId] = useState<number | null>(1);
   const [activePreset, setActivePreset] = useState<PresetId | null>('equal');
+  const [tab, setTab] = useState<'spectral' | 'layout'>(() =>
+    typeof window !== 'undefined' && window.location.hash === '#layout' ? 'layout' : 'spectral',
+  );
+  const selectTab = useCallback((t: 'spectral' | 'layout') => {
+    setTab(t);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', t === 'layout' ? '#layout' : window.location.pathname);
+    }
+  }, []);
 
   const kpis = useMemo(() => computeKPIs(channels, params), [channels, params]);
 
@@ -143,9 +153,30 @@ export default function App() {
         </div>
       </header>
 
-      <PresetBar active={activePreset} onApply={handlePreset} />
+      <div className="tab-bar" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'spectral'}
+          className={`tab-btn${tab === 'spectral' ? ' active' : ''}`}
+          onClick={() => selectTab('spectral')}
+        >
+          Spectral trades
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'layout'}
+          className={`tab-btn${tab === 'layout' ? ' active' : ''}`}
+          onClick={() => selectTab('layout')}
+        >
+          Optical layout · spot size
+        </button>
+      </div>
 
-      <div className="app-body">
+      {tab === 'spectral' ? <PresetBar active={activePreset} onApply={handlePreset} /> : null}
+
+      <div className={`app-body${tab === 'layout' ? ' layout-tab' : ''}`}>
         <aside className="sidebar">
           <GlobalControls params={params} onChange={handleParamsChange} />
           <ChannelEditor
@@ -171,6 +202,10 @@ export default function App() {
         </aside>
 
         <main className="main">
+          {tab === 'layout' ? (
+            <LayoutView channels={channels} params={params} />
+          ) : (
+          <>
           <KPIPanel kpis={kpis} />
           <div className="plots-grid">
             <div className="plot-card">
@@ -191,6 +226,8 @@ export default function App() {
               />
             </div>
           </div>
+          </>
+          )}
         </main>
       </div>
 

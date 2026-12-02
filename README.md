@@ -34,6 +34,7 @@ Then open `http://localhost:5173/`.
 | **Spectral occupancy** | Per-channel lineshapes vs λ; red wash highlights overlap / crosstalk regions |
 | **Combined spectrum** | Power-sum spectral density Σ Sᵢ(λ) |
 | **Far-field / walk-off** | Channels mapped through grating angular dispersion + 1/e² angular spots |
+| **Optical layout · spot size** (tab, `#layout`) | Top-down fiber array → transform lens → Littrow grating drawing; spot-size, F/pitch, MFD, power, linewidth controls with irradiance, footprint, divergence, λ-acceptance / M², and lens/pitch panels |
 | **KPI panel** | Total power, spectral fill, max pairwise overlap, combined-beam proxy, centroid, gaps |
 | **Presets** | Equal P/Δλ, power taper, narrow high-fill, wide low-crosstalk, one channel faulted |
 | **Export** | Channel table (+ globals & KPIs) as JSON |
@@ -96,6 +97,19 @@ so off-Littrow channels pick up angular walk-off. Dispersion at fixed AOI:
 - **Combined beam metric** — power-weighted RMS angular walk-off ÷ mean half-spot (σ/ω); ≫ 1 ⇒ dispersion dominates  
 - **Power-weighted centroid** — Σ Pᵢλᵢ / Σ Pᵢ  
 - **Gap stats / unused gap fraction** — spacing between sorted centers; unused ≈ 1 − (2.5 Σ Δλ)/band  
+
+### Optical layout tab (approximate)
+
+Fibers in the lens front focal plane, grating in the back focal plane (all channels overlap). Output fixed at θ_L, so fiber i sits at yᵢ = F·tan(θᵢ − θ_L) with sin θᵢ + sin θ_L = m λᵢ G.
+
+- Spot on grating (1/e² diameter): D = 2·M²·λ·F/(π w0) = 2F·NA, w0 = MFD/2
+- Footprint D/cos θ; suggested ruled length 2× worst footprint
+- Peak irradiance on surface 2P cos θ/(π w²); threshold slider is an illustrative assumption
+- Output divergence θ½ = w0/F = M²λ/(π w)
+- λ acceptance Δλ = θ½ / (dθ/dλ)
+- M²′ = M²·√(1 + (σ_smear/σ_beam)²), σ_smear = (dθ/dλ)·FWHM/2.355, σ_beam = θ½/2
+
+Numeric check: `node scripts/check-layout.ts`
 
 ## Stack
 
