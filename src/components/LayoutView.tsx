@@ -2,12 +2,15 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { Channel, GlobalParams } from '../lib/types';
 import {
   DEFAULT_LAYOUT,
-  bandColor,
   computeLayout,
   mfdForSpot,
   type HoldMode,
-  type LayoutResult,
+  type LayoutInputs,
+  type LayoutOk,
+  type OutputMode,
 } from '../lib/layout';
+import { fmt } from '../lib/format';
+import { AnglesInset, FootprintSvg, LayoutSvg, SideView } from './LayoutFigures';
 
 interface Props {
   channels: Channel[];
@@ -15,13 +18,6 @@ interface Props {
 }
 
 const DEG = Math.PI / 180;
-
-function fmt(n: number, digits = 2): string {
-  if (!Number.isFinite(n)) return '—';
-  if (Math.abs(n) >= 1000) return n.toFixed(0);
-  if (Math.abs(n) >= 100) return n.toFixed(Math.min(digits, 1));
-  return n.toFixed(digits);
-}
 
 function Slider({
   label,
@@ -60,354 +56,6 @@ function Slider({
   );
 }
 
-type Pt = [number, number];
-
-/** Intersect line A→B (extended) with line through C along direction d. */
-function intersect(a: Pt, b: Pt, c: Pt, d: Pt): Pt {
-  const r: Pt = [b[0] - a[0], b[1] - a[1]];
-  const den = r[0] * d[1] - r[1] * d[0];
-  if (Math.abs(den) < 1e-12) return b;
-  const t = ((c[0] - a[0]) * d[1] - (c[1] - a[1]) * d[0]) / den;
-  return [a[0] + t * r[0], a[1] + t * r[1]];
-}
-
-function pts(list: Pt[]): string {
-  return list.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
-}
-
-/* ------------------------------------------------------------------ */
-/* Top-down layout                                                     */
-/* ------------------------------------------------------------------ */
-
-function LayoutSvg({
-  r,
-  lambdaMin,
-  lambdaMax,
-  trueScale,
-}: {
-  r: LayoutResult;
-  lambdaMin: number;
-  lambdaMax: number;
-  trueScale: boolean;
-}) {
-  const W = 1000;
-  const H = 480;
-  const padL = 40;
-  const padR = 120;
-  const F = r.focalMm;
-  const xMin = -0.1 * F;
-  const xMax = 2.12 * F;
-  const sx = (W - padL - padR) / (xMax - xMin);
-  const yc = 250;
-  const halfH = 160;
-  const wG = r.wGratingMm;
-  const yExtent =
-    Math.max(...r.fibers.map((f) => Math.abs(f.yMm)), 0) + 1.15 * wG;
-  const syFit = halfH / Math.max(yExtent, 1e-6);
-  const sy = trueScale ? sx : syFit;
-  const exag = sy / sx;
-
-  const X = (x: number) => padL + (x - xMin) * sx;
-  // Display long λ below the axis (yDisplay = −y)
-  const Y = (y: number) => yc + y * sy;
-
-  const th = r.thetaLDeg * DEG;
-  const xg = X(2 * F);
-  const gDir: Pt = [Math.sin(th), -Math.cos(th)]; // along grating, top end tilted right
-  const gHalf = Math.min(200, (1.35 * wG * sy) / Math.max(Math.cos(th), 0.2));
-  const gA: Pt = [xg - gHalf * gDir[0], yc - gHalf * gDir[1]];
-  const gB: Pt = [xg + gHalf * gDir[0], yc + gHalf * gDir[1]];
-  const normalLen = 90;
-  const nEnd: Pt = [xg - normalLen * Math.cos(th), yc - normalLen * Math.sin(th)];
-
-  const xl = X(F);
-  const x0 = X(0);
-  const lensHalf = Math.min(halfH + 10, (r.lensApertureMm / 2) * sy);
-
-  const n = r.fibers.length;
-  const highlight = new Set([0, Math.floor((n - 1) / 2), n - 1]);
-
-  const beams = r.fibers.map((f, i) => {
-    const col = bandColor(f.lambdaNm, lambdaMin, lambdaMax);
-    const yf = Y(f.yMm);
-    const top = Y(f.yMm - wG);
-    const bot = Y(f.yMm + wG);
-    const lensTop: Pt = [xl, top];
-    const lensBot: Pt = [xl, bot];
-    const gTop = intersect(lensTop, [xg, Y(-wG)], [xg, yc], gDir);
-    const gBot = intersect(lensBot, [xg, Y(wG)], [xg, yc], gDir);
-    const gChief = intersect([xl, yf], [xg, yc], [xg, yc], gDir);
-    const hl = highlight.has(i);
-    return (
-      <g key={i}>
-        <polygon
-          points={pts([[x0, yf], lensTop, lensBot])}
-          fill={col}
-          fillOpacity={hl ? 0.22 : 0.035}
-          stroke={hl ? col : 'none'}
-          strokeOpacity={0.7}
-          strokeWidth={0.8}
-        />
-        <polygon
-          points={pts([lensTop, gTop, gBot, lensBot])}
-          fill={col}
-          fillOpacity={hl ? 0.16 : 0.03}
-          stroke={hl ? col : 'none'}
-          strokeOpacity={0.6}
-          strokeWidth={0.8}
-        />
-        <polyline
-          points={pts([[x0, yf], [xl, yf], gChief])}
-          fill="none"
-          stroke={col}
-          strokeWidth={hl ? 1.4 : 0.7}
-          strokeOpacity={hl ? 1 : 0.55}
-        />
-        <circle cx={x0} cy={yf} r={hl ? 2.6 : 1.6} fill={col} />
-      </g>
-    );
-  });
-
-  // Output: back along the axis to a pick-off above the input plane, then up.
-  const xp = X(1.55 * F);
-  const wPx = wG * sy;
-  const outBand = (
-    <g>
-      <polygon
-        points={pts([
-          intersect([xp, yc - wPx], [xg, yc - wPx], [xg, yc], gDir),
-          [xp + wPx, yc - wPx],
-          [xp + wPx, 26],
-          [xp - wPx, 26],
-          [xp - wPx, yc + wPx],
-          intersect([xp, yc + wPx], [xg, yc + wPx], [xg, yc], gDir),
-        ])}
-        fill="#ffffff"
-        fillOpacity={0.1}
-        stroke="#ffffff"
-        strokeOpacity={0.75}
-        strokeDasharray="5 3"
-        strokeWidth={1}
-      />
-      <line
-        x1={xp - wPx * 1.25}
-        y1={yc + wPx * 1.25}
-        x2={xp + wPx * 1.25}
-        y2={yc - wPx * 1.25}
-        stroke="#ffffff"
-        strokeWidth={3}
-        strokeDasharray="6 3"
-        strokeOpacity={0.8}
-      />
-      <path d={`M ${xp - 8} 30 L ${xp} 14 L ${xp + 8} 30 Z`} fill="#ffffff" />
-      <text x={xp - wPx - 8} y={34} className="lay-txt" fill="#ffffff" textAnchor="end">
-        Combined output (all λ, one beam)
-      </text>
-      <text x={xp - wPx - 8} y={50} className="lay-txt-sm" textAnchor="end">
-        D = {fmt(r.spotDiamMm, 1)} mm · θ½ = {fmt(r.divHalfRad * 1e6, 1)} µrad
-      </text>
-      <text x={xp + wPx + 6} y={64} className="lay-txt-sm">
-        ↓ pick-off mirror, just above
-      </text>
-      <text x={xp + wPx + 6} y={77} className="lay-txt-sm">
-        the input plane (Littrow returns
-      </text>
-      <text x={xp + wPx + 6} y={90} className="lay-txt-sm">
-        the beam toward the lens)
-      </text>
-    </g>
-  );
-
-  const yArr0 = Y(Math.min(...r.fibers.map((f) => f.yMm)));
-  const yArr1 = Y(Math.max(...r.fibers.map((f) => f.yMm)));
-  const dimY = H - 12;
-
-  return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      className="layout-svg"
-      role="img"
-      aria-label="Top-down SBC layout: fiber array, transform lens, grating"
-    >
-      <defs>
-        <marker id="arr" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto">
-          <path d="M0,0 L8,4 L0,8 Z" fill="#7a8fa8" />
-        </marker>
-      </defs>
-      {/* optical axis */}
-      <line x1={padL - 20} y1={yc} x2={xg} y2={yc} stroke="#2a4060" strokeDasharray="3 4" />
-
-      {beams}
-
-      {/* fiber array block */}
-      <rect
-        x={x0 - 14}
-        y={Math.min(yArr0, yArr1) - 8}
-        width={14}
-        height={Math.abs(yArr1 - yArr0) + 16}
-        fill="#1a2838"
-        stroke="#2a4060"
-        rx={2}
-      />
-      <text x={x0 - 16} y={Math.min(yArr0, yArr1) - 16} className="lay-txt" textAnchor="start">
-        Fiber array
-      </text>
-      <text x={x0 - 16} y={Math.max(yArr0, yArr1) + 24} className="lay-txt-sm">
-        {n} fibers · p ≈ {fmt(r.pitchMm * 1000, 0)} µm · L = {fmt(r.arrayLengthMm, 1)} mm
-      </text>
-      <text x={x0 - 16} y={Math.max(yArr0, yArr1) + 38} className="lay-txt-sm">
-        short λ ↑ · long λ ↓
-      </text>
-
-      {/* lens */}
-      <path
-        d={`M ${xl} ${yc - lensHalf} Q ${xl + 16} ${yc} ${xl} ${yc + lensHalf} Q ${xl - 16} ${yc} ${xl} ${yc - lensHalf} Z`}
-        fill="rgba(91,156,255,0.18)"
-        stroke="#5b9cff"
-        strokeWidth={1.4}
-      />
-      <text x={xl} y={yc - lensHalf - 10} className="lay-txt" textAnchor="middle">
-        Transform lens
-      </text>
-      <text x={xl} y={yc + lensHalf + 16} className="lay-txt-sm" textAnchor="middle">
-        CA ≈ {fmt(r.lensApertureMm, 1)} mm
-      </text>
-
-      {/* grating */}
-      <line x1={gA[0]} y1={gA[1]} x2={gB[0]} y2={gB[1]} stroke="#f0c14a" strokeWidth={4} />
-      <line
-        x1={xg}
-        y1={yc}
-        x2={nEnd[0]}
-        y2={nEnd[1]}
-        stroke="#f0c14a"
-        strokeDasharray="3 3"
-        strokeOpacity={0.7}
-      />
-      <text x={gB[0] + 6} y={gB[1] + 4} className="lay-txt" fill="#f0c14a">
-        Grating
-      </text>
-      <text x={gB[0] + 6} y={gB[1] + 18} className="lay-txt-sm">
-        {fmt(r.thetaLDeg, 2)}° Littrow
-      </text>
-      <text x={nEnd[0] - 4} y={nEnd[1] - 4} className="lay-txt-sm" textAnchor="end">
-        normal
-      </text>
-      <text x={xg - 16} y={yc + wPx + 26} className="lay-txt-sm" textAnchor="end">
-        spot D = {fmt(r.spotDiamMm, 1)} mm
-      </text>
-      <text x={xg - 16} y={yc + wPx + 40} className="lay-txt-sm" textAnchor="end">
-        footprint {fmt(r.footprintMm, 1)} mm
-      </text>
-
-      {outBand}
-
-      {/* F dimensions */}
-      {[
-        [x0, xl],
-        [xl, xg],
-      ].map(([a, b], i) => (
-        <g key={i}>
-          <line
-            x1={a + 2}
-            y1={dimY}
-            x2={b - 2}
-            y2={dimY}
-            stroke="#7a8fa8"
-            markerStart="url(#arr)"
-            markerEnd="url(#arr)"
-          />
-          <text x={(a + b) / 2} y={dimY - 6} className="lay-txt-sm" textAnchor="middle">
-            F = {fmt(F, 0)} mm
-          </text>
-        </g>
-      ))}
-      <text x={padL - 20} y={18} className="lay-txt-sm">
-        Top view, dispersion plane ·{' '}
-        {trueScale
-          ? 'true 1:1 scale'
-          : `transverse scale exaggerated ×${fmt(exag, 1)} (angles drawn schematically)`}
-      </text>
-    </svg>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* 1:1 grating footprint close-up                                       */
-/* ------------------------------------------------------------------ */
-
-function FootprintSvg({ r }: { r: LayoutResult }) {
-  const W = 340;
-  const H = 230;
-  const cx = 220;
-  const cy = 112;
-  const s = 175 / Math.max(r.gratingLengthMm, 1e-6); // px per mm, isotropic
-  const th = r.thetaLDeg * DEG;
-  const d: Pt = [Math.sin(th), -Math.cos(th)];
-  const halfLen = (r.gratingLengthMm / 2) * s;
-  const w = r.wGratingMm * s;
-  const fpHalf = w / Math.cos(th);
-  const top = intersect([0, cy - w], [cx, cy - w], [cx, cy], d);
-  const bot = intersect([0, cy + w], [cx, cy + w], [cx, cy], d);
-  const off = 14;
-  const nrm: Pt = [-Math.cos(th), -Math.sin(th)];
-  const fA: Pt = [cx - fpHalf * d[0] - off * nrm[0], cy - fpHalf * d[1] - off * nrm[1]];
-  const fB: Pt = [cx + fpHalf * d[0] - off * nrm[0], cy + fpHalf * d[1] - off * nrm[1]];
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="footprint-svg" role="img" aria-label="Grating footprint at 1:1 scale">
-      <polygon
-        points={pts([[8, cy - w], top, bot, [8, cy + w]])}
-        fill="rgba(61,214,198,0.2)"
-        stroke="#3dd6c6"
-        strokeWidth={1}
-      />
-      <line
-        x1={cx - halfLen * d[0]}
-        y1={cy - halfLen * d[1]}
-        x2={cx + halfLen * d[0]}
-        y2={cy + halfLen * d[1]}
-        stroke="#f0c14a"
-        strokeWidth={6}
-        strokeOpacity={0.45}
-      />
-      <line
-        x1={cx - fpHalf * d[0]}
-        y1={cy - fpHalf * d[1]}
-        x2={cx + fpHalf * d[0]}
-        y2={cy + fpHalf * d[1]}
-        stroke="#f0c14a"
-        strokeWidth={3}
-      />
-      <line x1={fA[0]} y1={fA[1]} x2={fB[0]} y2={fB[1]} stroke="#d8e2ee" strokeWidth={1} />
-      <text x={12} y={cy - w - 6} className="lay-txt-sm">
-        beam D = {fmt(r.spotDiamMm, 1)} mm
-      </text>
-      <text x={W - 6} y={18} className="lay-txt-sm" textAnchor="end">
-        1:1 scale · θ = {fmt(r.thetaLDeg, 1)}°
-      </text>
-      <text
-        x={Math.min(fA[0], fB[0]) - 6}
-        y={Math.max(fA[1], fB[1]) + 4}
-        className="lay-txt-sm"
-        fill="#f0c14a"
-        textAnchor="end"
-      >
-        footprint {fmt(r.footprintMm, 1)} mm
-      </text>
-      <text x={W - 6} y={H - 22} className="lay-txt-sm" textAnchor="end">
-        faint = suggested ruled length {fmt(r.gratingLengthMm, 0)} mm
-      </text>
-      <text x={W - 6} y={H - 8} className="lay-txt-sm" textAnchor="end">
-        (2 × worst-case 1/e² footprint)
-      </text>
-    </svg>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Consequence cards                                                    */
-/* ------------------------------------------------------------------ */
-
 function Stat({ k, v, warn }: { k: string; v: string; warn?: boolean }) {
   return (
     <div className={`lay-stat${warn ? ' warn' : ''}`}>
@@ -426,7 +74,16 @@ function Card({ title, warn, children }: { title: string; warn?: boolean; childr
   );
 }
 
+const MODE_LABEL: Record<OutputMode, string> = {
+  inplane: 'In-plane δ',
+  outofplane: 'Out-of-plane φ',
+  littrow: 'Exact Littrow',
+};
+
 export default function LayoutView({ channels, params }: Props) {
+  const [mode, setMode] = useState<OutputMode>(DEFAULT_LAYOUT.mode);
+  const [deltaDeg, setDeltaDeg] = useState(DEFAULT_LAYOUT.deltaDeg);
+  const [phiMrad, setPhiMrad] = useState(DEFAULT_LAYOUT.phiMrad);
   const [hold, setHold] = useState<HoldMode>(DEFAULT_LAYOUT.hold);
   const [pitchMm, setPitchMm] = useState(DEFAULT_LAYOUT.pitchMm);
   const [focalMm, setFocalMm] = useState(DEFAULT_LAYOUT.focalMm);
@@ -444,33 +101,97 @@ export default function LayoutView({ channels, params }: Props) {
     [channels],
   );
 
-  const r = useMemo(
-    () =>
-      computeLayout({
-        lambdasNm: lambdas,
-        lambdaLNm: g.littrowLambdaNm,
-        grooveDensity: g.grooveDensity,
-        order: g.order,
-        hold,
-        pitchMm,
-        focalMm,
-        mfdUm,
-        fiberM2,
-        powerPerChW,
-        linewidthNm,
-        thresholdKWcm2,
-        targetM2,
-      }),
-    [lambdas, g.littrowLambdaNm, g.grooveDensity, g.order, hold, pitchMm, focalMm, mfdUm, fiberM2, powerPerChW, linewidthNm, thresholdKWcm2, targetM2],
+  const inputs: LayoutInputs = useMemo(
+    () => ({
+      lambdasNm: lambdas,
+      lambdaLNm: g.littrowLambdaNm,
+      grooveDensity: g.grooveDensity,
+      order: g.order,
+      mode,
+      deltaDeg,
+      phiMrad,
+      hold,
+      pitchMm,
+      focalMm,
+      mfdUm,
+      fiberM2,
+      powerPerChW,
+      linewidthNm,
+      thresholdKWcm2,
+      targetM2,
+    }),
+    [lambdas, g.littrowLambdaNm, g.grooveDensity, g.order, mode, deltaDeg, phiMrad, hold, pitchMm, focalMm, mfdUm, fiberM2, powerPerChW, linewidthNm, thresholdKWcm2, targetM2],
+  );
+
+  const r = useMemo(() => computeLayout(inputs), [inputs]);
+  // Same design at the original 1000 l/mm, for the "why does the array grow" card
+  const ref = useMemo(
+    () => computeLayout({ ...inputs, grooveDensity: 1000 }),
+    [inputs],
+  );
+
+  const modeControls = (
+    <fieldset>
+      <legend>Output geometry</legend>
+      <div className="lay-seg" role="radiogroup" aria-label="How the output leaves the grating">
+        {(['inplane', 'outofplane', 'littrow'] as OutputMode[]).map((mm) => (
+          <button
+            key={mm}
+            type="button"
+            className={`preset-btn${mode === mm ? ' active' : ''}`}
+            onClick={() => setMode(mm)}
+          >
+            {MODE_LABEL[mm]}
+          </button>
+        ))}
+      </div>
+      {mode === 'inplane' ? (
+        <Slider
+          label={`In-plane deviation δ = ${fmt(deltaDeg, 1)}°`}
+          tip="θi − θd = δ, solved exactly from sin θi + sin θd = m λ_L G. Output leaves δ away from the input path, in the same plane."
+          min={0.5}
+          max={20}
+          step={0.1}
+          value={deltaDeg}
+          onChange={setDeltaDeg}
+        />
+      ) : null}
+      {mode === 'outofplane' ? (
+        <Slider
+          label={`Conical tilt φ = ${fmt(phiMrad, 1)} mrad`}
+          tip="Grating tilted out of the dispersion plane by φ; output returns 2φ above the input plane."
+          min={1}
+          max={60}
+          step={0.5}
+          value={phiMrad}
+          onChange={setPhiMrad}
+        />
+      ) : null}
+      {mode === 'littrow' ? (
+        <p className="ctrl-tip">
+          θi = θd: the output retraces the input. Useful for feedback only; nothing is extracted.
+        </p>
+      ) : null}
+      <p className="ctrl-tip">
+        The sidebar&apos;s θ_L is the exact-Littrow angle for reference; this tab uses the θi / θd shown
+        in the drawing.
+      </p>
+    </fieldset>
   );
 
   if (!r.ok) {
     return (
-      <div className="lay-card warn">
-        <h3>Layout unavailable</h3>
-        <p>
-          Need at least 2 enabled channels and a physical Littrow angle (m λ G / 2 &lt; 1).
-        </p>
+      <div className="layout-view">
+        <div className="layout-top">
+          <div className="lay-card warn">
+            <h3>Layout unavailable</h3>
+            <p>{r.error}</p>
+          </div>
+          <div className="controls-panel lay-controls">
+            <h2 className="panel-title">Layout controls</h2>
+            {modeControls}
+          </div>
+        </div>
       </div>
     );
   }
@@ -482,6 +203,16 @@ export default function LayoutView({ channels, params }: Props) {
   const setSpot = (D: number) => {
     setMfdUm(Math.max(2, Math.min(200, mfdForSpot(D, r.focalMm, g.littrowLambdaNm, fiberM2))));
   };
+
+  const pickText =
+    r.pickLocation === 'before-lens'
+      ? 'between the grating and the lens'
+      : r.pickLocation === 'after-lens'
+        ? 'beyond the lens (the output first passes back through the transform lens)'
+        : 'beyond the fiber plane (behind the array)';
+
+  const extraction = <ExtractionCard r={r} pickText={pickText} />;
+  const growth = <GrowthCard r={r} ref0={ref.ok ? ref : null} hold={hold} G={g.grooveDensity} />;
 
   return (
     <div className="layout-view">
@@ -510,10 +241,37 @@ export default function LayoutView({ channels, params }: Props) {
               True 1:1 scale
             </label>
           </div>
+          {r.mode === 'outofplane' ? (
+            <div className="lay-scroll">
+              <SideView r={r} />
+            </div>
+          ) : (
+            <div className="lay-inset-row">
+              <AnglesInset r={r} />
+              <p className="lay-inset-note">
+                {r.mode === 'inplane' ? (
+                  <>
+                    At the grating the output is not on top of the input: it leaves{' '}
+                    <strong>{fmt(r.deltaDeg, 1)}°</strong> away from the path the light arrived on, so after
+                    a distance of <strong>{fmt(r.zSepMm, 0)} mm</strong> the two beams no longer overlap
+                    ({r.gapAtLensMm >= 0 ? 'before the lens plane' : 'but only beyond the lens plane'}).
+                    No pick-off mirror is needed, and nothing sits in the converging input fan.
+                  </>
+                ) : (
+                  <>
+                    Exact Littrow sends the output straight back along every input ray into its own
+                    fiber. That is a feedback / external-cavity trick, not a way to get power out.
+                    Switch to <em>In-plane δ</em> or <em>Out-of-plane φ</em> to extract the beam.
+                  </>
+                )}
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="controls-panel lay-controls">
           <h2 className="panel-title">Layout controls</h2>
+          {modeControls}
           <fieldset>
             <legend>Lens &amp; array</legend>
             <div className="lay-seg" role="radiogroup" aria-label="Hold pitch or focal length">
@@ -538,7 +296,7 @@ export default function LayoutView({ channels, params }: Props) {
             {hold === 'pitch' ? (
               <Slider
                 label={`Fiber pitch ${fmt(pitchMm, 3)} mm → F = ${fmt(r.focalMm, 0)} mm`}
-                tip="F = p / (dθ/dλ · Δλ_channel). Fiber spacing fixes the lens."
+                tip="F = p / (dθi/dλ · Δλ_channel). Fiber spacing fixes the lens."
                 min={0.1}
                 max={2}
                 step={0.01}
@@ -548,7 +306,7 @@ export default function LayoutView({ channels, params }: Props) {
             ) : (
               <Slider
                 label={`Focal length F ${fmt(focalMm, 0)} mm → p = ${fmt(r.pitchMm * 1000, 0)} µm`}
-                tip="Pitch p = F · dθ/dλ · Δλ_channel. Longer F spreads the channels apart."
+                tip="Pitch p = F · dθi/dλ · Δλ_channel. Longer F spreads the channels apart."
                 min={50}
                 max={1500}
                 step={1}
@@ -630,6 +388,9 @@ export default function LayoutView({ channels, params }: Props) {
       </div>
 
       <div className="lay-cards">
+        {extraction}
+        {growth}
+
         <Card title="1 · Power density on the grating" warn={irrWarn}>
           <Stat k="Total power" v={`${fmt(r.totalPowerW / 1000, 1)} kW (${r.nChannels} × ${fmt(powerPerChW / 1000, 2)} kW)`} />
           <Stat k="Peak, beam cross-section" v={`${fmt(r.peakBeamWcm2 / 1000, 1)} kW/cm²`} />
@@ -652,7 +413,7 @@ export default function LayoutView({ channels, params }: Props) {
           <Stat k="Smallest spot at that level" v={`${fmt(r.minSpotForThresholdMm, 1)} mm`} />
           <p>
             All {r.nChannels} channels pile onto the <em>same</em> spot, so the grating sees the
-            full combined power. Peak = 2P/(πw²), reduced by cos θ because the tilt spreads it. It
+            full combined power. Peak = 2P/(πw²), reduced by cos θi because the tilt spreads it. It
             falls as 1/D². The threshold is an <strong>assumption</strong> (HEL MLD gratings are
             discussed at ~100 kW/cm² CW); in practice heat from ppm-level absorption bends the
             grating and hurts beam quality well before it damages.
@@ -660,36 +421,38 @@ export default function LayoutView({ channels, params }: Props) {
         </Card>
 
         <Card title="2 · Footprint & grating size">
-          <Stat k="Footprint at θ_L (1/e²)" v={`${fmt(r.footprintMm, 1)} × ${fmt(r.spotDiamMm, 1)} mm`} />
-          <Stat k="Stretch factor 1/cos θ" v={`${fmt(1 / Math.cos(r.thetaLDeg * DEG), 3)}×`} />
+          <Stat k="Input footprint (1/e²), D / cos θi" v={`${fmt(r.footprintMm, 1)} × ${fmt(r.spotDiamMm, 1)} mm`} />
+          <Stat k="Stretch factor 1/cos θi" v={`${fmt(1 / Math.cos(r.thetaIDeg * DEG), 3)}×`} />
           <Stat k="Worst channel footprint" v={`${fmt(r.footprintMaxMm, 1)} mm`} />
           <Stat k="Suggested ruled area" v={`${fmt(r.gratingLengthMm, 0)} × ${fmt(r.gratingHeightMm, 0)} mm`} />
           <FootprintSvg r={r} />
           <p>
-            The round beam lands as an ellipse stretched by 1/cos θ along the dispersion direction.
+            The round beam lands as an ellipse stretched by 1/cos θi along the dispersion direction.
             Size the grating at ~2× the 1/e² footprint so the Gaussian wings aren&apos;t clipped
             (clips ~0.03%). Bigger spot → bigger, costlier grating that must stay flat to a
             fraction of a wave across it.
           </p>
         </Card>
 
-        <Card title="3 · Output divergence (far field)">
-          <Stat k="Half-angle θ½ = w0/F = M²λ/(πw)" v={`${fmt(r.divHalfRad * 1e6, 1)} µrad`} />
-          <Stat k="Full angle (1/e²)" v={`${fmt(2 * r.divHalfRad * 1e6, 1)} µrad`} />
-          <Stat k="Rayleigh range of collimated beam" v={`${fmt(r.rayleighM, 0)} m`} />
+        <Card title="3 · Output beam & divergence (far field)">
+          <Stat
+            k="Output size, dispersion plane × vertical"
+            v={`${fmt(r.outDiamMm, 1)} × ${fmt(r.spotDiamMm, 1)} mm`}
+          />
+          <Stat k="Half-angle, dispersion plane" v={`${fmt(r.divHalfOutRad * 1e6, 1)} µrad`} />
+          <Stat k="Half-angle, vertical = w0/F" v={`${fmt(r.divHalfRad * 1e6, 1)} µrad`} />
+          <Stat k="Rayleigh range (input-size beam)" v={`${fmt(r.rayleighM, 0)} m`} />
           <p>
-            The output beam is the size of the spot on the grating, so a bigger spot means a smaller
-            divergence and a tighter far-field spot (θ ∝ 1/D). Equivalently θ½ = w0/F: the
-            fiber&apos;s mode, imaged to infinity by the lens. This sets the reference every other
-            angular error is compared to.
+            The output is the size of the spot on the grating, so a bigger spot means a smaller
+            divergence and a tighter far-field spot (θ ∝ 1/D). With θi ≠ θd the grating also acts as
+            an anamorphic expander: the output is D·cos θd/cos θi wide in the dispersion plane and its
+            divergence shrinks by the inverse factor (M² unchanged). Out of plane, or in exact
+            Littrow, the factor is exactly 1.
           </p>
         </Card>
 
         <Card title="4 · Spectral acceptance, linewidth & M²" warn={m2Warn || lwWarn}>
-          <Stat
-            k="λ acceptance Δλ = θ½ / (dθ/dλ)"
-            v={`${fmt(r.acceptanceNm * 1000, 1)} pm`}
-          />
+          <Stat k="λ acceptance Δλ = θ½ / (dθi/dλ)" v={`${fmt(r.acceptanceNm * 1000, 1)} pm`} />
           <Stat
             k="Linewidth ÷ acceptance"
             v={`${fmt(linewidthNm * 1000, 0)} pm → ${fmt(r.linewidthOverAcceptance, 2)}×`}
@@ -699,7 +462,7 @@ export default function LayoutView({ channels, params }: Props) {
             k="Channel spacing ÷ acceptance"
             v={`${fmt(r.meanSpacingNm, 3)} nm → ${fmt(r.spacingOverAcceptance, 0)}×`}
           />
-          <Stat k="Linewidth smear (FWHM)" v={`${fmt(r.smearFwhmRad * 1e6, 1)} µrad`} />
+          <Stat k="Output smear (FWHM) = dθd/dλ · linewidth" v={`${fmt(r.smearFwhmRad * 1e6, 1)} µrad`} />
           <Stat
             k="Combined M² (dispersion axis)"
             v={`${fmt(fiberM2, 2)} × ${fmt(r.m2Factor, 3)} = ${fmt(r.combinedM2, 2)}`}
@@ -708,18 +471,18 @@ export default function LayoutView({ channels, params }: Props) {
           <Stat k={`Max linewidth for M² ≤ ${fmt(targetM2, 2)}`} v={`${fmt(r.maxLinewidthNm * 1000, 1)} pm`} />
           <p>
             Each wavelength inside one channel leaves the grating at a slightly different angle
-            (smear = dθ/dλ × linewidth). If that smear is comparable to the beam&apos;s own
-            divergence, the combined beam gets fat in the far field. Estimate:{' '}
+            (smear = dθd/dλ × linewidth, with dθd/dλ = mG/cos θd). If that smear is comparable to the
+            output beam&apos;s own divergence, the combined beam gets fat in the far field. Estimate:{' '}
             <span className="mono">M²′ = M²·√(1 + (σ_smear/σ_beam)²)</span> with
-            σ_smear = dθ/dλ·FWHM/2.355 and σ_beam = θ½/2 (second-moment, Gaussian line, grating at
-            the waist; other axis unchanged). <strong>Bigger spot shrinks θ½, so the linewidth
-            budget gets tighter.</strong> Channel spacing ≫ acceptance means neighbors don&apos;t
-            cross-couple.
+            σ_smear = dθd/dλ·FWHM/2.355 and σ_beam = θ½/2 (second-moment, Gaussian line, grating at
+            the waist; other axis unchanged). The ratio is the same whether you work at the input or
+            the output side. <strong>Bigger spot shrinks θ½, so the linewidth budget gets
+            tighter.</strong>
           </p>
         </Card>
 
         <Card title="5 · Lens, F & pitch tradeoff">
-          <Stat k="Dispersion dθ/dλ" v={`${fmt(r.dispRadPerNm * 1e3, 3)} mrad/nm`} />
+          <Stat k="Array dispersion dθi/dλ = mG/cos θi" v={`${fmt(r.dispRadPerNm * 1e3, 3)} mrad/nm`} />
           <Stat k="F" v={`${fmt(r.focalMm, 1)} mm`} />
           <Stat
             k="Mean pitch (exact min–max)"
@@ -731,17 +494,17 @@ export default function LayoutView({ channels, params }: Props) {
           <Stat k="Lens clear aperture ≈ L + 2D" v={`${fmt(r.lensApertureMm, 1)} mm`} />
           <Stat k="Fiber placement tol. (0.1·θ½)" v={`±${fmt(r.placementTolUm, 1)} µm`} />
           <p>
-            Fiber position maps to angle: x = F·(dθ/dλ)·Δλ. Longer F spreads channels further apart
-            (easier pitch) and grows the spot (D = 2F·NA), but needs a longer, bigger lens.
-            With a uniform λ comb the exact pitch isn&apos;t quite uniform because dispersion
-            changes across the band. Each fiber must sit within ~0.1·w0 of its spot, since a
-            δx error tilts that channel by δx/F.
+            Fiber position maps to angle: x = F·(dθi/dλ)·Δλ. Longer F spreads channels further apart
+            (easier pitch) and grows the spot (D = 2F·NA), but needs a longer, bigger lens. With a
+            uniform λ comb the exact pitch isn&apos;t quite uniform because dispersion changes across
+            the band. Each fiber must sit within ~0.1·w0 of its spot, since a δx error tilts that
+            channel by δx/F.
           </p>
         </Card>
       </div>
 
       <div className="assumptions-box lay-explainer">
-        <h3>What happens to each beam, fiber → grating</h3>
+        <h3>What happens to each beam, fiber → grating → output</h3>
         <ol>
           <li>
             <strong>Leaves the fiber.</strong> Each fiber emits a Gaussian beam that spreads at its
@@ -759,9 +522,10 @@ export default function LayoutView({ channels, params }: Props) {
           </li>
           <li>
             <strong>Diffracts into one beam.</strong> The fiber positions were chosen so each λ&apos;s
-            arrival angle is exactly what the grating needs to send it out at θ_L. All colors leave
-            co-aligned, and in Littrow that is back toward the lens, so real layouts tilt the grating
-            slightly out of plane and use a pick-off.
+            arrival angle is exactly what the grating needs to send it out in one common direction.
+            That common direction is set by the output-geometry mode: a few degrees beside the input
+            path (in-plane), lifted out of the page (conical), or straight back into the fibers (exact
+            Littrow, no output).
           </li>
         </ol>
         <h3>Spot size tradeoffs</h3>
@@ -771,8 +535,9 @@ export default function LayoutView({ channels, params }: Props) {
             and heats less.
           </li>
           <li>
-            <strong>Bigger spot → bigger grating and lens</strong>: footprint D/cos θ, and the flatness
-            has to hold over a larger area.
+            <strong>Bigger spot → bigger grating and lens</strong>: footprint D/cos θi, and the flatness
+            has to hold over a larger area. It also makes the output harder to separate from the input
+            fan (larger δ or φ needed).
           </li>
           <li>
             <strong>Bigger spot → smaller divergence</strong>: a better far field, but a tighter linewidth
@@ -791,5 +556,159 @@ export default function LayoutView({ channels, params }: Props) {
         </p>
       </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function ExtractionCard({ r, pickText }: { r: LayoutOk; pickText: string }) {
+  if (r.mode === 'inplane') {
+    const warn = r.gapAtLensMm < 0;
+    return (
+      <Card title="Extracting the output" warn={warn}>
+        <Stat k="Mode" v="In-plane deviation δ" />
+        <Stat k="θi → θd (δ = θi − θd)" v={`${fmt(r.thetaIDeg, 2)}° → ${fmt(r.thetaDDeg, 2)}° (${fmt(r.deltaDeg, 1)}°)`} />
+        <Stat k="Output size, disp. plane" v={`${fmt(r.outDiamMm, 1)} mm (input D = ${fmt(r.spotDiamMm, 1)})`} />
+        <Stat k="Clear of the input fan after" v={`${fmt(r.zSepMm, 0)} mm from grating`} warn={warn} />
+        <Stat
+          k="Gap at the lens plane"
+          v={`${r.gapAtLensMm >= 0 ? '+' : ''}${fmt(r.gapAtLensMm, 1)} mm`}
+          warn={warn}
+        />
+        <Stat k="Smallest δ that clears the lens" v={r.minDeltaDeg === null ? '—' : `${fmt(r.minDeltaDeg, 2)}°`} />
+        <p>
+          <strong>In-plane δ.</strong> Tilt the grating a few degrees away from exact Littrow. The
+          diffracted beam then leaves at θd = θi − δ, beside the path the light came in on, as one
+          collimated all-wavelength beam. The input fan and the output share the spot on the grating
+          but separate quickly; once they are apart the output just flies past the lens, no mirror
+          inside the converging fan. {warn ? (
+            <strong> At this setting the output still clips the lens edge, so raise δ or shrink the spot.</strong>
+          ) : null}{' '}
+          Cost: each beam hits the grating off Littrow (efficiency and polarization need re-checking),
+          and the output is stretched by cos θd/cos θi.
+        </p>
+      </Card>
+    );
+  }
+  if (r.mode === 'outofplane') {
+    const warn = r.pickLocation !== 'before-lens';
+    return (
+      <Card title="Extracting the output" warn={warn}>
+        <Stat k="Mode" v="Out-of-plane (conical) tilt φ" />
+        <Stat k="Output lift 2φ·u" v={`${fmt(r.liftAtLensMm, 1)} mm at lens · ${fmt(r.liftAtFibersMm, 1)} mm at fibers`} />
+        <Stat k="Pick-off distance ≈ D/(2φ)" v={`${fmt(r.zPickMm, 0)} mm from grating`} warn={warn} />
+        <Stat k="Lens / fibers are at" v={`${fmt(r.focalMm, 0)} / ${fmt(2 * r.focalMm, 0)} mm`} />
+        <Stat k="φ needed to clear before lens" v={`≥ ${fmt(r.phiMinLensMrad, 1)} mrad`} />
+        <Stat k="φ needed to clear by fiber plane" v={`≥ ${fmt(r.phiMinArrayMrad, 1)} mrad`} />
+        <p>
+          <strong>Out-of-plane φ.</strong> Stay at exact Littrow in the dispersion plane but tilt the
+          grating about the dispersion axis by φ. Every channel is sent back 2φ above the input plane.
+          The output clears the inputs when 2φu ≥ D, i.e. at u ≈ D/(2φ) = {fmt(r.zPickMm, 0)} mm:{' '}
+          <strong>{pickText}</strong>.{' '}
+          {r.pickLocation === 'before-lens'
+            ? 'A small pick-off mirror there sits in clear space, with no optic in the output path.'
+            : 'That means the output re-crosses the transform lens, which focuses it to a spot ≈ 2φF above the fiber plane — a tiny, intense focus and an extra lens in the HEL path. Increase φ (or shrink the spot) until the pick-off lands before the lens.'}{' '}
+          The tilt also shifts the Littrow wavelength by ≈ λφ²/2 = {fmt(r.conicalShiftNm, 2)} nm
+          (ignored here; fiber positions absorb it).
+        </p>
+      </Card>
+    );
+  }
+  return (
+    <Card title="Extracting the output" warn>
+      <Stat k="Mode" v="Exact Littrow" />
+      <Stat k="θi = θd" v={`${fmt(r.thetaIDeg, 2)}°`} />
+      <Stat k="Extracted output" v="none" warn />
+      <p>
+        <strong>Exact Littrow.</strong> The diffracted beam goes back exactly along the incident
+        beam, so each channel retraces into its own fiber: it is feedback / external-cavity
+        operation, and there is no output port. It is a reference case that shows the dispersion
+        equation cleanly. Use <em>In-plane δ</em> (default) or <em>Out-of-plane φ</em> to see how a
+        real combiner gets the beam out.
+      </p>
+    </Card>
+  );
+}
+
+function GrowthCard({
+  r,
+  ref0,
+  hold,
+  G,
+}: {
+  r: LayoutOk;
+  ref0: LayoutOk | null;
+  hold: HoldMode;
+  G: number;
+}) {
+  return (
+    <Card title="Why the array grows with groove density">
+      <Stat k="Groove density G" v={`${fmt(G, 0)} l/mm`} />
+      <Stat k="Array dispersion mG/cos θi" v={`${fmt(r.dispRadPerNm * 1e3, 3)} mrad/nm`} />
+      <Stat k="Array length" v={`${fmt(r.arrayLengthMm, 2)} mm`} />
+      <Stat k="F" v={`${fmt(r.focalMm, 0)} mm`} />
+      <Stat k="Spot D" v={`${fmt(r.spotDiamMm, 1)} mm`} />
+      {ref0 ? (
+        <table className="lay-table">
+          <thead>
+            <tr>
+              <th>same design</th>
+              <th>1000 l/mm</th>
+              <th>now</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>θi</td>
+              <td>{fmt(ref0.thetaIDeg, 1)}°</td>
+              <td>{fmt(r.thetaIDeg, 1)}°</td>
+            </tr>
+            <tr>
+              <td>dispersion (mrad/nm)</td>
+              <td>{fmt(ref0.dispRadPerNm * 1e3, 2)}</td>
+              <td>{fmt(r.dispRadPerNm * 1e3, 2)}</td>
+            </tr>
+            <tr>
+              <td>F (mm)</td>
+              <td>{fmt(ref0.focalMm, 0)}</td>
+              <td>{fmt(r.focalMm, 0)}</td>
+            </tr>
+            <tr>
+              <td>array length (mm)</td>
+              <td>{fmt(ref0.arrayLengthMm, 1)}</td>
+              <td>{fmt(r.arrayLengthMm, 1)}</td>
+            </tr>
+            <tr>
+              <td>spot D (mm)</td>
+              <td>{fmt(ref0.spotDiamMm, 1)}</td>
+              <td>{fmt(r.spotDiamMm, 1)}</td>
+            </tr>
+          </tbody>
+        </table>
+      ) : null}
+      <p>
+        Fiber position is angle times lens: <span className="mono">x = F·Δθ</span>, and the angle a
+        channel needs is <span className="mono">Δθ = (mG/cos θi)·Δλ</span>. Raising G does two
+        things: it raises mG, and it steepens θi (sin θ ≈ mλG/2), which <em>shrinks</em> cos θi, so
+        the dispersion grows faster than G itself. At fixed F the same 50 nm band therefore spans
+        more millimetres, so the array really does get longer.
+      </p>
+      <p>
+        {hold === 'focal' ? (
+          <>
+            You are in <strong>Hold F</strong>, so this is the effect you see: array length ∝
+            dispersion.
+          </>
+        ) : (
+          <>
+            You are in <strong>Hold pitch</strong>: the array length stays ≈ (N−1)·p = {fmt(r.pitchMm * (r.nChannels - 1), 1)}{' '}
+            mm (exact positions drift a few % because dispersion isn&apos;t constant across the band),
+            and F <em>shrinks</em> instead (F = p/(dispersion·Δλ)). With the MFD fixed, the spot
+            D = 2F·NA shrinks with F too. The drawing is auto-zoomed to fit, so the array looks bigger
+            on screen: check the scale bars.
+          </>
+        )}
+      </p>
+    </Card>
   );
 }

@@ -109,6 +109,12 @@ Fibers in the lens front focal plane, grating in the back focal plane (all chann
 - λ acceptance Δλ = θ½ / (dθ/dλ)
 - M²′ = M²·√(1 + (σ_smear/σ_beam)²), σ_smear = (dθ/dλ)·FWHM/2.355, σ_beam = θ½/2
 
+Output geometry (mode switch on the tab):
+
+- **In-plane δ (default):** θi − θd = δ exactly, from sin θi + sin θd = m λ_L G ⇒ sin θ₀ = mλ_L G / (2 cos(δ/2)), θi,d = θ₀ ± δ/2. Array uses dθi/dλ = mG/cos θi; linewidth smear uses dθd/dλ = mG/cos θd; input footprint D/cos θi, output width D·cos θd/cos θi.
+- **Out-of-plane φ:** exact Littrow in-plane + conical tilt; output lifted 2φ·u; clear of the inputs at u ≈ w/φ = D/(2φ) (pick-off distance, with where-it-lands readout).
+- **Exact Littrow:** output retraces into the fibers (feedback only, no extraction).
+
 Numeric check: `node scripts/check-layout.ts`
 
 ## Stack
